@@ -18,6 +18,13 @@ type AppConfig struct {
 	SecretKey      string
 }
 
+// Build-time defaults can be injected with -ldflags -X.
+// Priority remains: environment variables > .env > build defaults.
+var (
+	BuildDefaultSupabaseURL    = ""
+	BuildDefaultPublishableKey = ""
+)
+
 type LoadMeta struct {
 	LoadedEnvFiles []string
 }
@@ -29,10 +36,10 @@ func Load() (AppConfig, error) {
 
 func LoadWithMeta() (AppConfig, LoadMeta, error) {
 	v := viper.New()
-	v.SetDefault("SUPABASE_URL", "")
-	v.SetDefault("PUBLISHABLE_KEY", "")
+	v.SetDefault("SUPABASE_URL", strings.TrimSpace(BuildDefaultSupabaseURL))
+	v.SetDefault("PUBLISHABLE_KEY", strings.TrimSpace(BuildDefaultPublishableKey))
 	v.SetDefault("SECRET_KEY", "")
-	v.SetDefault("SUPABASE_ANON_KEY", "")
+	v.SetDefault("SUPABASE_ANON_KEY", strings.TrimSpace(BuildDefaultPublishableKey))
 
 	meta := LoadMeta{LoadedEnvFiles: []string{}}
 	for _, candidate := range CandidateEnvFiles() {
@@ -44,6 +51,10 @@ func LoadWithMeta() (AppConfig, LoadMeta, error) {
 			return AppConfig{}, LoadMeta{}, fmt.Errorf("read env file %s: %w", candidate, err)
 		}
 		for key, value := range pairs {
+			// Keep process environment at the highest priority.
+			if envValue, exists := os.LookupEnv(key); exists && strings.TrimSpace(envValue) != "" {
+				continue
+			}
 			v.Set(key, value)
 		}
 		meta.LoadedEnvFiles = append(meta.LoadedEnvFiles, candidate)

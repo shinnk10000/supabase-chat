@@ -15,7 +15,7 @@ const (
 	minViewportWidth        = 10
 	minViewportHeight       = 3
 	inputWidthPadding       = 4
-	inputHeightRows         = 8
+	inputHeightRows         = 6
 	layoutSectionGapRows    = 0
 )
 

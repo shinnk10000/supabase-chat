@@ -37,6 +37,28 @@ Supabase Realtime 기반 터미널 채팅 CLI입니다.
 - Supabase 프로젝트
 - public.messages 테이블 (필요 시 supabase.sql 실행)
 
+## 배포 바이너리 기본 설정 내장
+
+배포 시 `SUPABASE_URL`, `PUBLISHABLE_KEY`를 바이너리에 기본값으로 내장할 수 있습니다.
+
+우선순위:
+- 환경변수
+- .env
+- 빌드 시 내장한 기본값
+
+즉, `.env`가 없으면 내장 기본값을 사용하고, `.env`가 있으면 `.env` 값으로 덮어씁니다.
+
+예시:
+
+```bash
+mkdir -p dist
+go build -trimpath \
+  -ldflags="-s -w \
+  -X 'github.com/shinnk10000/supabase-chat/internal/config.BuildDefaultSupabaseURL=https://YOUR-PROJECT.supabase.co' \
+  -X 'github.com/shinnk10000/supabase-chat/internal/config.BuildDefaultPublishableKey=YOUR_PUBLISHABLE_KEY'" \
+  -o dist/supabase-chat-linux-amd64 .
+```
+
 ## 실행
 
 ```bash
