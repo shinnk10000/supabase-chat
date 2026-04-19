@@ -101,8 +101,8 @@ Sequence:
 1. user starts interactive mode
 2. bubbletea program enters alt-screen UI
 3. header shows room/user/status
-4. user types one or more lines (Enter adds newline, Shift+Enter also newline)
-5. user presses Ctrl+S to send
+4. user types one or more lines (Shift+Enter adds newline)
+5. user presses Enter to send
 6. send request is dispatched asynchronously
 7. on success, local line is appended immediately
 8. incoming remote lines are appended from watch channel
@@ -156,8 +156,8 @@ Behavior:
 
 ### 10.3 interactive validation
 1. go run . interactive -u shinnk -r general
-2. type multi-line text (Enter for newline)
-3. press Ctrl+S to send
+2. type multi-line text (Shift+Enter for newline)
+3. press Enter to send
 4. verify local message appears immediately on left
 5. type /help, /nick neo, /room dev, /clear to verify command handling
 6. press Esc to exit

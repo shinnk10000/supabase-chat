@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/shinnk10000/supabase-chat/internal/chat"
 )
 
@@ -97,6 +98,110 @@ func TestNickAndRoomCommands(t *testing.T) {
 	}
 	if cmd != nil {
 		t.Fatalf("expected nil command when service is unavailable")
+	}
+}
+
+func TestHistoryNavigationKeys(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+	m.appendHistory("first")
+	m.appendHistory("second")
+	m.input.SetValue("draft")
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m1.input.Value() != "second" {
+		t.Fatalf("expected first up to show latest history, got %q", m1.input.Value())
+	}
+
+	updated, _ = m1.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m2, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m2.input.Value() != "first" {
+		t.Fatalf("expected second up to show older history, got %q", m2.input.Value())
+	}
+
+	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m3, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m3.input.Value() != "second" {
+		t.Fatalf("expected down to move forward in history, got %q", m3.input.Value())
+	}
+
+	updated, _ = m3.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m4, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m4.input.Value() != "draft" {
+		t.Fatalf("expected down at latest to restore draft, got %q", m4.input.Value())
+	}
+}
+
+func TestCtrlLClearsTranscript(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+	m.lines = append(m.lines, renderedLine{Text: "sample", System: true})
+	m.status = "busy"
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if len(m1.lines) != 0 {
+		t.Fatalf("expected transcript to be cleared")
+	}
+	if m1.status != "cleared" {
+		t.Fatalf("expected cleared status, got %q", m1.status)
+	}
+}
+
+func TestCtrlJInsertsNewline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+	m.input.SetValue("hello")
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlJ})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m1.input.Value() != "hello\n" {
+		t.Fatalf("expected ctrl+j to append newline, got %q", m1.input.Value())
+	}
+}
+
+func TestCtrlSSubmitsInput(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+	m.input.SetValue("/clear")
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m1.status != "cleared" {
+		t.Fatalf("expected ctrl+s submit path to execute slash command, got status=%q", m1.status)
+	}
+	if m1.input.Value() != "" {
+		t.Fatalf("expected input to be cleared after submit, got %q", m1.input.Value())
 	}
 }
 

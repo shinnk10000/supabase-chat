@@ -23,7 +23,7 @@ func (m *model) handleSlashCommand(input string) (bool, bool, tea.Cmd) {
 	case "/help":
 		m.lines = append(m.lines,
 			renderedLine{Text: "commands: /help /clear /quit /room <name> /nick <name>", System: true},
-			renderedLine{Text: "keys: Enter send, Shift+Enter newline, Esc quit", System: true},
+			renderedLine{Text: "keys: Enter/Ctrl+S send, Ctrl+J newline, Up/Down history, Ctrl+L clear, Esc quit", System: true},
 		)
 		m.status = "help"
 		return true, false, nil

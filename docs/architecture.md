@@ -179,10 +179,8 @@ Input command support:
 - /quit or /exit: quit interactive mode
 
 Input key behavior:
-- Enter/Shift+Enter: insert newline in textarea
-- Ctrl+S: send current textarea content
-- Up/Down: input history navigation
-- Ctrl+L: clear transcript
+- Enter: send current textarea content
+- Shift+Enter: insert newline in textarea
 
 Source:
 - internal/tui/tui.go

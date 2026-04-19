@@ -135,7 +135,7 @@ func renderFooter(width int, input textarea.Model, lineCount int, verbose bool) 
 		Width(width).
 		Padding(0, 1).
 		Foreground(lipgloss.Color("244")).
-		Render("Enter: send | Shift+Enter: newline | Esc: quit")
+		Render("Enter/Ctrl+S: send | Ctrl+J: newline | Up/Down: history | Ctrl+L: clear | Esc: quit")
 
 	return inputBox + "\n" + meta + "\n" + hint
 }
