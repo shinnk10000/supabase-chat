@@ -33,7 +33,21 @@ func (s *Service) WatchMessages(ctx context.Context, room string, verbose bool) 
 		defer close(messages)
 		defer close(errs)
 
-		if err := s.watchLoop(ctx, room, messages, verbose); err != nil {
+		seenIDs := map[string]struct{}{}
+		preloaded, preloadErr := s.loadRecentMessages(room, 200)
+		if preloadErr != nil {
+			if verbose {
+				fmt.Fprintf(os.Stderr, "[history] preload failed: %v\n", preloadErr)
+			}
+		} else {
+			for _, message := range preloaded {
+				if !emitUniqueMessage(ctx, messages, seenIDs, message) {
+					return
+				}
+			}
+		}
+
+		if err := s.watchLoop(ctx, room, messages, seenIDs, verbose); err != nil {
 			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				errs <- err
 			}
@@ -43,7 +57,7 @@ func (s *Service) WatchMessages(ctx context.Context, room string, verbose bool) 
 	return messages, errs
 }
 
-func (s *Service) watchLoop(ctx context.Context, room string, out chan<- chat.Message, verbose bool) error {
+func (s *Service) watchLoop(ctx context.Context, room string, out chan<- chat.Message, seenIDs map[string]struct{}, verbose bool) error {
 	consecutiveFailures := 0
 	startedAt := time.Now().UTC()
 
@@ -52,7 +66,7 @@ func (s *Service) watchLoop(ctx context.Context, room string, out chan<- chat.Me
 			return nil
 		}
 
-		err := s.watchOnce(ctx, room, out, verbose)
+		err := s.watchOnce(ctx, room, out, seenIDs, verbose)
 		if err == nil {
 			return nil
 		}
@@ -69,7 +83,7 @@ func (s *Service) watchLoop(ctx context.Context, room string, out chan<- chat.Me
 			if verbose {
 				fmt.Fprintln(os.Stderr, "[realtime] falling back to REST polling")
 			}
-			return s.pollMessages(ctx, room, out, startedAt)
+			return s.pollMessages(ctx, room, out, seenIDs, startedAt)
 		}
 
 		backoff := time.Second * time.Duration(1<<uint(consecutiveFailures-1))
@@ -85,7 +99,7 @@ func (s *Service) watchLoop(ctx context.Context, room string, out chan<- chat.Me
 	}
 }
 
-func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Message, verbose bool) error {
+func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Message, seenIDs map[string]struct{}, verbose bool) error {
 	wsURL, err := toRealtimeWebSocketURL(s.cfg.SupabaseURL, s.cfg.EffectiveKey())
 	if err != nil {
 		return err
@@ -201,9 +215,7 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 			if strings.TrimSpace(message.Room) == "" {
 				message.Room = room
 			}
-			select {
-			case out <- message:
-			case <-ctx.Done():
+			if !emitUniqueMessage(ctx, out, seenIDs, message) {
 				return nil
 			}
 
@@ -221,11 +233,10 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 	}
 }
 
-func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat.Message, startedAt time.Time) error {
+func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat.Message, seenIDs map[string]struct{}, startedAt time.Time) error {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
-	seenIDs := map[string]struct{}{}
 	since := startedAt.Add(-2 * time.Second).UTC().Format(time.RFC3339Nano)
 
 	for {
@@ -247,20 +258,51 @@ func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat
 			}
 
 			for _, message := range messages {
-				id := strings.TrimSpace(message.ID)
-				if id != "" {
-					if _, exists := seenIDs[id]; exists {
-						continue
-					}
-					seenIDs[id] = struct{}{}
-				}
-				select {
-				case out <- message:
-				case <-ctx.Done():
+				if !emitUniqueMessage(ctx, out, seenIDs, message) {
 					return nil
 				}
 			}
 		}
+	}
+}
+
+func (s *Service) loadRecentMessages(room string, limit int) ([]chat.Message, error) {
+	if strings.TrimSpace(room) == "" {
+		return nil, fmt.Errorf("room is required")
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+
+	var messages []chat.Message
+	_, err := s.client.
+		From("messages").
+		Select("id,room,user_id,body,created_at", "", false).
+		Eq("room", room).
+		Order("created_at", &postgrest.OrderOpts{Ascending: true}).
+		Limit(limit, "").
+		ExecuteTo(&messages)
+	if err != nil {
+		return nil, fmt.Errorf("load recent messages: %w", err)
+	}
+
+	return messages, nil
+}
+
+func emitUniqueMessage(ctx context.Context, out chan<- chat.Message, seenIDs map[string]struct{}, message chat.Message) bool {
+	id := strings.TrimSpace(message.ID)
+	if id != "" {
+		if _, exists := seenIDs[id]; exists {
+			return true
+		}
+		seenIDs[id] = struct{}{}
+	}
+
+	select {
+	case out <- message:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -276,15 +318,24 @@ func decodeRealtimeMessage(raw []byte) (chat.Message, bool, error) {
 	var pgChange struct {
 		Data struct {
 			EventType string       `json:"eventType"`
+			Type      string       `json:"type"`
 			New       chat.Message `json:"new"`
+			Record    chat.Message `json:"record"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(envelope.Payload, &pgChange); err == nil {
-		if pgChange.Data.EventType != "" && strings.ToUpper(pgChange.Data.EventType) != "INSERT" {
+		eventType := strings.TrimSpace(pgChange.Data.EventType)
+		if eventType == "" {
+			eventType = strings.TrimSpace(pgChange.Data.Type)
+		}
+		if eventType != "" && strings.ToUpper(eventType) != "INSERT" {
 			return chat.Message{}, false, nil
 		}
 		if strings.TrimSpace(pgChange.Data.New.Body) != "" {
 			return pgChange.Data.New, true, nil
+		}
+		if strings.TrimSpace(pgChange.Data.Record.Body) != "" {
+			return pgChange.Data.Record, true, nil
 		}
 	}
 
@@ -357,8 +408,8 @@ func decodePhoenixJoinError(raw []byte) (string, bool) {
 
 func isJoinAck(raw []byte) bool {
 	var envelope struct {
-		Event string `json:"event"`
-		Topic string `json:"topic"`
+		Event   string `json:"event"`
+		Topic   string `json:"topic"`
 		Payload struct {
 			Status string `json:"status"`
 		} `json:"payload"`

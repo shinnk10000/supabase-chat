@@ -26,7 +26,7 @@ func newSendCmd() *cobra.Command {
 				return errors.New("message is required: use -m, --massage, or --message")
 			}
 
-			runtime, err := buildRuntime(true)
+			runtime, err := buildRuntime(cmd, true)
 			if err != nil {
 				return err
 			}

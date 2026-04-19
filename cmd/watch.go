@@ -18,7 +18,7 @@ func newWatchCmd() *cobra.Command {
 		Aliases: []string{"w"},
 		Short:   "Watch realtime messages",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runtime, err := buildRuntime(true)
+			runtime, err := buildRuntime(cmd, true)
 			if err != nil {
 				return err
 			}

@@ -1,177 +1,127 @@
 # Event and Scenario Guide
 
 ## 1. Purpose
-This document describes concrete runtime event sequences for each command mode.
-It is written as a practical execution runbook for future agents and maintainers.
+This document describes runtime event sequences for each mode and the expected behavior after recent input-system updates.
 
 ## 2. Actors and Systems
 Actors:
 - CLI user
-- local command process
+- local process
 - Supabase PostgREST
-- Supabase Realtime websocket gateway
+- Supabase Realtime gateway
 - Postgres storage
 
-Key channels:
-- user keyboard input
+Channels:
+- keyboard input
 - outbound send request
 - inbound realtime stream
-- fallback polling query stream
+- fallback polling stream
 
-## 3. Scenario: send Command (success)
-Initial conditions:
-- valid config loaded
+## 3. Scenario: send (success)
+Initial:
+- valid config
 - messages table exists
 
 Sequence:
-1. user runs send with room/user/message flags
-2. command layer builds runtime context
-3. service validates non-empty room/user/body
-4. service inserts into public.messages using PostgREST
-5. inserted row payload is decoded to Message
-6. CLI prints success line (or minimal sent)
-7. process exits zero
+1. user runs send
+2. runtime resolves config/user/room
+3. service validates payload
+4. insert into public.messages
+5. print sent result
+6. exit 0
 
-Expected output example:
-- send ok room=general user=alice id=<uuid> created_at=<timestamp>
-
-Failure variants:
-- missing message body -> immediate validation error
-- missing table in schema cache -> PostgREST error
-- network timeout -> request failed error
-
-## 4. Scenario: watch Command (realtime healthy)
-Initial conditions:
-- realtime channel join accepted
-
-Sequence:
+## 4. Scenario: watch (realtime healthy)
 1. user runs watch with duration
-2. watch opens websocket to realtime endpoint
-3. watch sends phx_join with postgres_changes config
-4. server replies join ok
-5. heartbeat ticker starts
-6. on postgres_changes event, payload is decoded to Message
-7. message is printed to stdout
-8. at duration timeout, watch closes channel and exits
+2. watch joins realtime channel
+3. heartbeat starts
+4. postgres_changes payload is decoded
+5. messages are printed
+6. timeout -> graceful exit
 
-Expected verbose signals:
-- watch start ...
-- [realtime] {raw frame json}
-- rendered message lines
-- watch finished
+## 5. Scenario: watch (realtime degraded)
+1. join fails or times out
+2. retries with backoff
+3. fallback to REST polling
+4. new unseen ids are printed
+5. timeout -> graceful exit
 
-## 5. Scenario: watch Command (realtime degraded, fallback path)
-Initial conditions:
-- realtime join returns error or no response
-
-Sequence:
-1. watch attempts realtime join
-2. join fails by error reply or timeout
-3. watch retries with backoff
-4. after retry threshold, watch logs fallback activation
-5. watch starts polling messages table periodically
-6. polling filters by room and created_at lower bound
-7. unseen message ids are printed
-8. timeout occurs and command exits gracefully
-
-Expected verbose signals:
-- watch attempt failed: ...
-- falling back to REST polling
-- printed messages from polling path
-
-## 6. Scenario: doctor Command
-Initial conditions:
-- command invoked with user/room
-
+## 6. Scenario: doctor
 Checks:
-1. env file load visibility
-2. config required fields
-3. API reachability status
+1. env file visibility
+2. config validity
+3. API reachability
 4. select query validation
 
-Exit behavior:
-- any failed check -> non-zero exit
-- all checks pass -> doctor passed
+Exit:
+- any fail -> non-zero
+- all pass -> doctor passed
 
-## 7. Scenario: interactive Start and Basic Messaging
-Initial conditions:
-- terminal supports alt screen
+## 7. Scenario: interactive baseline
+1. start interactive
+2. recent room history is preloaded first
+3. header shows room/user/status
+4. user types message
+5. Enter sends current input
+6. send result updates status/transcript
+7. incoming messages append to viewport
+8. Esc or Ctrl+C exits
+
+## 8. Scenario: interactive input controls
+Keys:
+- Enter: send
+- Ctrl+J: newline
+- Ctrl+S: send fallback
+- Ctrl+L: clear transcript
+- Up/Down: history navigation
+- PgUp/PgDn: transcript page scroll
+- Home/End: transcript top/bottom
+- Mouse wheel: transcript scroll
+
+Expected:
+- Up recalls older input
+- Down moves forward or restores draft
+- Ctrl+L clears visible transcript only
+- manual scroll position is preserved on incoming messages unless user is already at bottom
+- right-side scrollbar shows current viewport position
+
+## 9. Scenario: multiline paste safety (paste-aware)
+Initial:
+- terminal supports bracketed paste
+- Bubble Tea v1 input path active
 
 Sequence:
-1. user starts interactive mode
-2. bubbletea program enters alt-screen UI
-3. header shows room/user/status
-4. user types one or more lines (Shift+Enter adds newline)
-5. user presses Enter to send
-6. send request is dispatched asynchronously
-7. on success, local line is appended immediately
-8. incoming remote lines are appended from watch channel
-9. esc or ctrl+c exits mode
+1. user pastes multi-line text
+2. paste key messages arrive with paste metadata
+3. update loop bypasses submit shortcut path
+4. textarea receives pasted content including newlines
+5. user explicitly sends with Enter/Ctrl+S
 
-Expected UX behavior:
-- own message left aligned
-- peer message right aligned
-- status badge updates (sending, sent, error)
-- input footer shows char counter and hints
+Expected:
+- no line-by-line auto-send during paste
+- pasted content remains in input box until explicit send
 
-## 8. Scenario: interactive Slash Commands
+## 10. Scenario: slash commands
 Commands:
 - /help
 - /clear
-- /quit
-- /exit
+- /nick <name>
+- /room <name>
+- /quit, /exit
 
 Behavior:
-- /help appends command guidance lines
-- /clear clears visible transcript
-- /quit and /exit terminate program
-- unknown command appends system warning line
+- /room restarts watch stream for the new room
+- invalid usage appends system guidance
 
-## 9. Failure Scenarios and Recovery Rules
-### 9.1 Send failure in interactive mode
-- status becomes send error: <reason>
-- UI remains active
-- user can retry without restarting
+## 11. Shift+Enter Compatibility Note
+Shift+Enter is not a reliable cross-terminal signal.
+Some terminals emit the same code as Enter, so this project treats Ctrl+J as the stable newline key.
 
-### 9.2 Watch channel closes
-- watchErr event may update status
-- UI does not panic
-- user can continue typing but may not receive remote events if backend unavailable
-
-### 9.3 Duplicate message delivery
-- dedupe map tracks message ids
-- already-seen ids are ignored
-
-## 10. Example Validation Runs
-### 10.1 Baseline validation
+## 12. Validation Runbook
 1. go test ./...
 2. go build ./...
-3. go run . doctor -v -u shinnk -r general
-
-### 10.2 send and watch validation
-1. terminal A: go run . watch --verbose --duration 30s -u shinnk -r general
-2. terminal B: go run . send -v -u shinnk -r general -m "hello world"
-3. terminal B: go run . s -v -u shinnk -r general -m "hello alias"
-4. terminal A confirms output for both messages
-
-### 10.3 interactive validation
-1. go run . interactive -u shinnk -r general
-2. type multi-line text (Shift+Enter for newline)
-3. press Enter to send
-4. verify local message appears immediately on left
-5. type /help, /nick neo, /room dev, /clear to verify command handling
-6. press Esc to exit
-
-## 11. Future Extension Scenarios
-Potential next features:
-- typing indicator events
-- room switch command in interactive mode
-- local history paging and search
-- structured system events (join/leave/notice)
-- richer status model (connected/retrying/fallback)
-
-For each feature, keep these invariants:
-- no UI freeze on network delay
-- graceful cancellation via context
-- deterministic output for verbose mode
-- tests for command and event behavior
+3. go run . interactive -u shinnk -r general
+4. type one message and send with Enter
+5. use Ctrl+J for multiline input
+6. paste multiline text and verify no immediate multi-send
+7. use Ctrl+S to send the pasted block
+8. verify PgUp/PgDn and Home/End scroll transcript as expected

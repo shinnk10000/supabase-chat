@@ -69,11 +69,15 @@ func SaveState(state LocalState) error {
 }
 
 func ResolveUserRoom(inputUser, inputRoom string, state LocalState) (string, string) {
+	return ResolveUserRoomWithExplicit(inputUser, inputRoom, state, false, false)
+}
+
+func ResolveUserRoomWithExplicit(inputUser, inputRoom string, state LocalState, userExplicit, roomExplicit bool) (string, string) {
 	user := strings.TrimSpace(inputUser)
 	if user == "" {
 		user = DefaultUser
 	}
-	if user == DefaultUser && strings.TrimSpace(state.LastUserID) != "" {
+	if !userExplicit && user == DefaultUser && strings.TrimSpace(state.LastUserID) != "" {
 		user = state.LastUserID
 	}
 
@@ -81,7 +85,7 @@ func ResolveUserRoom(inputUser, inputRoom string, state LocalState) (string, str
 	if room == "" {
 		room = DefaultRoom
 	}
-	if room == DefaultRoom && strings.TrimSpace(state.LastRoomID) != "" {
+	if !roomExplicit && room == DefaultRoom && strings.TrimSpace(state.LastRoomID) != "" {
 		room = state.LastRoomID
 	}
 

@@ -10,6 +10,15 @@ import (
 	supabaseclient "github.com/shinnk10000/supabase-chat/internal/supabase"
 )
 
+const (
+	transcriptScrollbarWidth = 1
+	minViewportWidth        = 10
+	minViewportHeight       = 3
+	inputWidthPadding       = 4
+	inputHeightRows         = 8
+	layoutSectionGapRows    = 0
+)
+
 type renderedLine struct {
 	Text   string
 	Own    bool
@@ -42,6 +51,7 @@ type model struct {
 
 	input    textarea.Model
 	viewport viewport.Model
+	windowW  int
 	ready    bool
 	lines    []renderedLine
 	seenIDs  map[string]struct{}
@@ -59,7 +69,7 @@ func Run(ctx context.Context, service *supabaseclient.Service, user, room string
 	messages, errs := service.WatchMessages(watchCtx, room, verbose)
 
 	m := newModel(baseCtx, cancel, watchCancel, service, user, room, messages, errs, verbose)
-	program := tea.NewProgram(m, tea.WithAltScreen())
+	program := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := program.Run()
 	cancel()
 	return err
@@ -81,7 +91,7 @@ func newModel(
 	input.Prompt = "┃ "
 	input.ShowLineNumbers = false
 	input.CharLimit = 4000
-	input.SetHeight(4)
+	input.SetHeight(inputHeightRows)
 	input.Focus()
 
 	return model{

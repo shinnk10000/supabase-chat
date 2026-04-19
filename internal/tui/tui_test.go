@@ -2,12 +2,15 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-runewidth"
 	"github.com/shinnk10000/supabase-chat/internal/chat"
 )
 
@@ -202,6 +205,176 @@ func TestCtrlSSubmitsInput(t *testing.T) {
 	}
 	if m1.input.Value() != "" {
 		t.Fatalf("expected input to be cleared after submit, got %q", m1.input.Value())
+	}
+}
+
+func TestPastedEnterDoesNotSubmit(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+	m.input.SetValue("/clear")
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter, Paste: true})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m1.status != "connected" {
+		t.Fatalf("expected no submit during paste enter, got status=%q", m1.status)
+	}
+	if m1.input.Value() != "/clear\n" {
+		t.Fatalf("expected pasted enter to insert newline, got %q", m1.input.Value())
+	}
+}
+
+func TestViewportScrollKeys(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+	m.ready = true
+	m.viewport.Width = 80
+	m.viewport.Height = 6
+	for i := 0; i < 80; i++ {
+		m.lines = append(m.lines, renderedLine{Text: fmt.Sprintf("line %d", i), System: true})
+	}
+	m.syncViewport()
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m1.viewport.YOffset != 0 {
+		t.Fatalf("expected home to go top, got offset=%d", m1.viewport.YOffset)
+	}
+
+	updated, _ = m1.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m2, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m2.viewport.YOffset == 0 {
+		t.Fatalf("expected pgdown to scroll down")
+	}
+
+	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	m3, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if !m3.viewport.AtBottom() {
+		t.Fatalf("expected end to go bottom")
+	}
+}
+
+func TestIncomingMessageKeepsManualScrollPosition(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+	m.ready = true
+	m.viewport.Width = 80
+	m.viewport.Height = 6
+	for i := 0; i < 60; i++ {
+		m.lines = append(m.lines, renderedLine{Text: fmt.Sprintf("line %d", i), System: true})
+	}
+	m.syncViewport()
+	m.viewport.GotoTop()
+
+	updated, _ := m.Update(incomingMsg{Message: chat.Message{ID: "new-1", UserID: "other", Body: "hello"}})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+	if m1.viewport.YOffset != 0 {
+		t.Fatalf("expected manual top scroll position to be preserved, got offset=%d", m1.viewport.YOffset)
+	}
+	if m1.viewport.AtBottom() {
+		t.Fatalf("expected to remain away from bottom after incoming message while manually scrolled")
+	}
+}
+
+func TestRenderViewportScrollbar(t *testing.T) {
+	v := viewport.New(40, 8)
+	lines := make([]string, 0, 80)
+	for i := 0; i < 80; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	v.SetContent(strings.Join(lines, "\n"))
+	v.SetYOffset(30)
+
+	bar := stripANSI(renderViewportScrollbar(v))
+	parts := strings.Split(bar, "\n")
+	if len(parts) != 8 {
+		t.Fatalf("expected scrollbar height 8, got %d", len(parts))
+	}
+	if !strings.Contains(bar, "█") {
+		t.Fatalf("expected scrollbar thumb to be rendered")
+	}
+}
+
+func TestWrapTextHard(t *testing.T) {
+	input := "1234567890ABCDEFG"
+	wrapped := wrapTextHard(input, 8)
+	parts := strings.Split(wrapped, "\n")
+	if len(parts) != 3 {
+		t.Fatalf("expected 3 wrapped lines, got %d", len(parts))
+	}
+	for _, p := range parts {
+		if runewidth.StringWidth(p) > 8 {
+			t.Fatalf("expected wrapped chunk display width <= 8, got %q", p)
+		}
+	}
+}
+
+func TestWrapTextHardKorean(t *testing.T) {
+	input := strings.Repeat("가", 10)
+	wrapped := wrapTextHard(input, 8)
+	parts := strings.Split(wrapped, "\n")
+	if len(parts) != 3 {
+		t.Fatalf("expected 3 wrapped lines for korean text, got %d", len(parts))
+	}
+	for _, p := range parts {
+		if runewidth.StringWidth(p) > 8 {
+			t.Fatalf("expected korean wrapped chunk display width <= 8, got %q", p)
+		}
+	}
+}
+
+func TestAlignChatLineWrapsLongUnbrokenText(t *testing.T) {
+	long := strings.Repeat("X", 240)
+	rendered := stripANSI(alignChatLine(long, false, false, 40))
+	if !strings.Contains(rendered, "\n") {
+		t.Fatalf("expected long unbroken chat text to wrap across lines")
+	}
+}
+
+func TestAlignChatLineWrapsLongKoreanText(t *testing.T) {
+	long := strings.Repeat("한", 160)
+	rendered := stripANSI(alignChatLine(long, false, false, 40))
+	if !strings.Contains(rendered, "\n") {
+		t.Fatalf("expected long korean chat text to wrap across lines")
+	}
+}
+
+func TestWindowSizeLayoutDoesNotClipHeader(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newModel(ctx, cancel, cancel, nil, "shinnk", "general", make(chan chat.Message), make(chan error), false)
+
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m1, ok := updated.(model)
+	if !ok {
+		t.Fatalf("expected updated model type")
+	}
+
+	headerHeight, footerHeight := layoutHeights(80, m1.room, m1.user, m1.status, m1.input, len(m1.lines), m1.verbose)
+	want := max(minViewportHeight, 24-headerHeight-footerHeight-layoutSectionGapRows)
+	if m1.viewport.Height != want {
+		t.Fatalf("expected viewport height=%d from dynamic layout, got %d", want, m1.viewport.Height)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/shinnk10000/supabase-chat/internal/config"
 	supabaseclient "github.com/shinnk10000/supabase-chat/internal/supabase"
+	"github.com/spf13/cobra"
 )
 
 type runtimeContext struct {
@@ -17,7 +18,7 @@ type runtimeContext struct {
 	Verbose bool
 }
 
-func buildRuntime(requireService bool) (*runtimeContext, error) {
+func buildRuntime(cmd *cobra.Command, requireService bool) (*runtimeContext, error) {
 	cfg, meta, err := config.LoadWithMeta()
 	if err != nil {
 		return nil, err
@@ -28,7 +29,18 @@ func buildRuntime(requireService bool) (*runtimeContext, error) {
 		return nil, err
 	}
 
-	resolvedUser, resolvedRoom := config.ResolveUserRoom(flagUser, flagRoom, state)
+	userExplicit := false
+	roomExplicit := false
+	if cmd != nil {
+		if flag := cmd.Flags().Lookup("user"); flag != nil {
+			userExplicit = flag.Changed
+		}
+		if flag := cmd.Flags().Lookup("room"); flag != nil {
+			roomExplicit = flag.Changed
+		}
+	}
+
+	resolvedUser, resolvedRoom := config.ResolveUserRoomWithExplicit(flagUser, flagRoom, state, userExplicit, roomExplicit)
 	if err := config.SaveState(config.LocalState{
 		LastUserID: resolvedUser,
 		LastRoomID: resolvedRoom,

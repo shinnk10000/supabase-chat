@@ -10,18 +10,22 @@ import (
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		headerHeight := 2
-		footerHeight := 7
+		viewportWidth := max(minViewportWidth, msg.Width-transcriptScrollbarWidth)
+		m.windowW = msg.Width
+		m.input.SetWidth(max(minViewportWidth, msg.Width-inputWidthPadding))
+		m.input.SetHeight(inputHeightRows)
+
+		headerHeight, footerHeight := layoutHeights(msg.Width, m.room, m.user, m.status, m.input, len(m.lines), m.verbose)
+		viewportHeight := max(minViewportHeight, msg.Height-headerHeight-footerHeight-layoutSectionGapRows)
+
 		if !m.ready {
-			m.viewport.Width = msg.Width
-			m.viewport.Height = msg.Height - headerHeight - footerHeight
+			m.viewport.Width = viewportWidth
+			m.viewport.Height = viewportHeight
 			m.ready = true
 		} else {
-			m.viewport.Width = msg.Width
-			m.viewport.Height = msg.Height - headerHeight - footerHeight
+			m.viewport.Width = viewportWidth
+			m.viewport.Height = viewportHeight
 		}
-		m.input.SetWidth(max(10, msg.Width-4))
-		m.input.SetHeight(4)
 		m.syncViewport()
 		return m, nil
 
@@ -52,14 +56,52 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if msg.Paste {
+			var cmd tea.Cmd
+			m.input, cmd = m.input.Update(msg)
+			return m, cmd
+		}
+		if updated, cmd, handled := m.handleScrollKey(msg); handled {
+			return updated, cmd
+		}
 		if updated, cmd, handled := m.handleKeyMsg(msg); handled {
 			return updated, cmd
 		}
+
+	case tea.MouseMsg:
+		var cmd tea.Cmd
+		m.viewport, cmd = m.viewport.Update(msg)
+		return m, cmd
 	}
 
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
+}
+
+func (m *model) handleScrollKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	switch msg.String() {
+	case "pgup":
+		m.viewport.ViewUp()
+		return *m, nil, true
+	case "pgdown":
+		m.viewport.ViewDown()
+		return *m, nil, true
+	case "home":
+		m.viewport.GotoTop()
+		return *m, nil, true
+	case "end":
+		m.viewport.GotoBottom()
+		return *m, nil, true
+	case "ctrl+u":
+		m.viewport.HalfViewUp()
+		return *m, nil, true
+	case "ctrl+d":
+		m.viewport.HalfViewDown()
+		return *m, nil, true
+	}
+
+	return *m, nil, false
 }
 
 func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {

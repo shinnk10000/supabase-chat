@@ -1,23 +1,28 @@
 # Binary Release Guide
 
 ## 1. Goal
-This guide explains how to build distributable binaries for supabase-chat.
+This guide explains how to build and verify distributable binaries for supabase-chat.
 
-## 2. Local Production Build
-Build one optimized binary for the current OS/arch.
+## 2. Prerequisites
+- Go 1.24+
+- clean working tree recommended
+- validated runtime config for smoke tests
+
+## 3. Local Production Build
+Build optimized binary for current OS/arch:
 
 ```bash
+mkdir -p dist
 go build -trimpath -ldflags="-s -w" -o dist/supabase-chat .
 ```
 
-Run:
+Quick check:
 
 ```bash
 ./dist/supabase-chat --help
 ```
 
-## 3. Cross-Platform Builds (Manual)
-Build Linux, macOS, and Windows binaries.
+## 4. Cross-Platform Builds
 
 ```bash
 mkdir -p dist
@@ -29,20 +34,14 @@ GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/supabase-c
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/supabase-chat-windows-amd64.exe .
 ```
 
-## 4. Integrity Files (SHA256)
-Generate checksums for release assets.
+## 5. Integrity Files
 
 ```bash
 cd dist
 sha256sum * > SHA256SUMS
 ```
 
-## 5. Reproducibility and Metadata
-Recommended flags:
-- -trimpath: remove local file-system paths
-- -ldflags "-s -w": smaller binaries
-
-Optional version metadata:
+## 6. Optional Build Metadata
 
 ```bash
 VERSION=v0.1.0
@@ -54,37 +53,27 @@ go build -trimpath \
   -o dist/supabase-chat .
 ```
 
-If metadata flags are used, define variables in main package:
+If using metadata flags, define variables in main package:
 - version
 - commit
 - buildDate
 
-## 6. Minimal Release Checklist
+## 7. Release Validation Checklist
 1. go test ./...
 2. go build ./...
-3. run smoke tests:
+3. doctor smoke:
    - ./dist/supabase-chat doctor -v -u shinnk -r general
+4. send/watch smoke:
+   - ./dist/supabase-chat watch -v -d 20s -u shinnk -r general
    - ./dist/supabase-chat send -v -u shinnk -r general -m "release smoke"
-4. build all target binaries
-5. generate SHA256SUMS
-6. upload binaries + SHA256SUMS to release page
-
-## 7. Optional: GoReleaser (Recommended for CI)
-For repeatable multi-platform release pipelines, use GoReleaser.
-
-Install:
-
-```bash
-go install github.com/goreleaser/goreleaser@latest
-```
-
-Then use a .goreleaser.yaml config to:
-- build matrix binaries
-- archive artifacts
-- generate checksums
-- publish GitHub releases
+5. interactive smoke:
+   - ./dist/supabase-chat interactive -u shinnk -r general
+   - Ctrl+J multiline 입력 확인
+   - multiline paste 후 즉시 multi-send가 발생하지 않는지 확인
+6. create SHA256SUMS
+7. upload binaries + SHA256SUMS
 
 ## 8. Security Notes
 - Do not embed SECRET_KEY in binaries.
-- Load credentials from environment or .env at runtime.
-- Prefer PUBLISHABLE_KEY for client-side operations where possible.
+- Load credentials from env or .env at runtime.
+- Prefer publishable/anon key for client-facing operations.

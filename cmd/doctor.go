@@ -14,7 +14,7 @@ func newDoctorCmd() *cobra.Command {
 		Aliases: []string{"d"},
 		Short:   "Check config, network, and query health",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runtime, err := buildRuntime(true)
+			runtime, err := buildRuntime(cmd, true)
 			if err != nil {
 				return err
 			}

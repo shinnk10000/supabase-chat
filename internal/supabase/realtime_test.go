@@ -1,6 +1,11 @@
 package supabaseclient
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/shinnk10000/supabase-chat/internal/chat"
+)
 
 func TestToRealtimeWebSocketURL(t *testing.T) {
 	tests := []struct {
@@ -62,6 +67,20 @@ func TestDecodeRealtimeMessage(t *testing.T) {
 		}
 	})
 
+	t.Run("postgres_changes data.record payload", func(t *testing.T) {
+		raw := []byte(`{"topic":"realtime:public:messages","event":"postgres_changes","payload":{"data":{"type":"INSERT","record":{"id":"3","room":"general","user_id":"carol","body":"from data.record"}}}}`)
+		message, ok, err := decodeRealtimeMessage(raw)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !ok {
+			t.Fatalf("expected payload to be accepted")
+		}
+		if message.Body != "from data.record" || message.UserID != "carol" {
+			t.Fatalf("unexpected message decoded: %+v", message)
+		}
+	})
+
 	t.Run("non postgres event", func(t *testing.T) {
 		raw := []byte(`{"topic":"realtime:public:messages","event":"phx_reply","payload":{"status":"ok"}}`)
 		_, ok, err := decodeRealtimeMessage(raw)
@@ -72,4 +91,34 @@ func TestDecodeRealtimeMessage(t *testing.T) {
 			t.Fatalf("expected non-postgres event to be ignored")
 		}
 	})
+}
+
+func TestEmitUniqueMessage(t *testing.T) {
+	ctx := context.Background()
+	out := make(chan chat.Message, 4)
+	seen := map[string]struct{}{}
+
+	first := chat.Message{ID: "1", Body: "hello"}
+	if !emitUniqueMessage(ctx, out, seen, first) {
+		t.Fatalf("expected first message to emit")
+	}
+	if len(out) != 1 {
+		t.Fatalf("expected one emitted message, got %d", len(out))
+	}
+
+	duplicate := chat.Message{ID: "1", Body: "hello again"}
+	if !emitUniqueMessage(ctx, out, seen, duplicate) {
+		t.Fatalf("duplicate should be treated as successful no-op")
+	}
+	if len(out) != 1 {
+		t.Fatalf("expected duplicate id to be skipped")
+	}
+
+	withoutID := chat.Message{Body: "no id"}
+	if !emitUniqueMessage(ctx, out, seen, withoutID) {
+		t.Fatalf("expected message without id to emit")
+	}
+	if len(out) != 2 {
+		t.Fatalf("expected message without id to be delivered")
+	}
 }
