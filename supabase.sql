@@ -1,3 +1,6 @@
+-- 0. Required extension
+create extension if not exists pgcrypto;
+
 -- 1. 완전 삭제 (종속성 순서 고려)
 drop publication if exists supabase_realtime;
 drop table if exists public.messages;
