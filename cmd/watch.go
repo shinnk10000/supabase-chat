@@ -21,7 +21,7 @@ func newWatchCmd() *cobra.Command {
 				return err
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), duration)
+			ctx, cancel := context.WithTimeout(commandContext(cmd), duration)
 			defer cancel()
 
 			messages, errs := runtime.Service.WatchMessages(ctx, runtime.Room, runtime.Verbose)

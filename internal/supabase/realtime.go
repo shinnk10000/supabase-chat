@@ -152,14 +152,30 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 
 	readRaw := make(chan []byte, 32)
 	readErr := make(chan error, 1)
+	stopReader := make(chan struct{})
+	defer close(stopReader)
 	go func() {
 		for {
+			select {
+			case <-stopReader:
+				return
+			default:
+			}
+
 			_, payload, err := conn.ReadMessage()
 			if err != nil {
-				readErr <- err
+				select {
+				case readErr <- err:
+				case <-stopReader:
+				}
 				return
 			}
-			readRaw <- payload
+
+			select {
+			case readRaw <- payload:
+			case <-stopReader:
+				return
+			}
 		}
 	}()
 
@@ -212,6 +228,7 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 					joined = true
 					continue
 				}
+				continue
 			}
 			if reason, hasJoinError := decodePhoenixJoinError(raw); hasJoinError {
 				return fmt.Errorf("join realtime channel failed: %s", reason)
@@ -248,6 +265,10 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 }
 
 func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat.Message, seenIDs map[string]struct{}, startedAt time.Time) error {
+	if strings.TrimSpace(room) == "" {
+		return fmt.Errorf("room is required")
+	}
+
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 

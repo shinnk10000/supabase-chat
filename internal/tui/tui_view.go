@@ -105,7 +105,9 @@ func formatMessage(message chat.Message) string {
 }
 
 func isOwnMessage(currentUser string, message chat.Message) bool {
-	return strings.TrimSpace(currentUser) != "" && strings.TrimSpace(currentUser) == strings.TrimSpace(message.UserID)
+	user := strings.TrimSpace(currentUser)
+	messageUser := strings.TrimSpace(message.UserID)
+	return user != "" && user == messageUser
 }
 
 func alignChatLine(text string, own bool, system bool, width int) string {

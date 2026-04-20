@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/shinnk10000/supabase-chat/internal/tui"
@@ -21,7 +20,7 @@ func newInteractiveCmd() *cobra.Command {
 			if runtime.Verbose {
 				fmt.Printf("interactive start room=%s user=%s\n", runtime.Room, runtime.User)
 			}
-			return tui.Run(context.Background(), runtime.Service, runtime.User, runtime.Room, runtime.Verbose)
+			return tui.Run(commandContext(cmd), runtime.Service, runtime.User, runtime.Room, runtime.Verbose)
 		},
 	}
 }

@@ -34,7 +34,7 @@ func newDoctorCmd() *cobra.Command {
 				fmt.Println("OK config: required keys are set")
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(commandContext(cmd), 10*time.Second)
 			defer cancel()
 
 			status, err := runtime.Service.CheckAPIReachability(ctx)

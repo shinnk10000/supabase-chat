@@ -3,6 +3,7 @@ package supabaseclient
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/shinnk10000/supabase-chat/internal/chat"
 )
@@ -120,5 +121,16 @@ func TestEmitUniqueMessage(t *testing.T) {
 	}
 	if len(out) != 2 {
 		t.Fatalf("expected message without id to be delivered")
+	}
+}
+
+func TestPollMessagesRequiresRoom(t *testing.T) {
+	service := &Service{}
+	err := service.pollMessages(context.Background(), "   ", make(chan chat.Message), map[string]struct{}{}, time.Now().UTC())
+	if err == nil {
+		t.Fatalf("expected room validation error")
+	}
+	if got := err.Error(); got != "room is required" {
+		t.Fatalf("unexpected error: %q", got)
 	}
 }

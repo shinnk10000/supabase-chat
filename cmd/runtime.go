@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -96,4 +97,11 @@ func getBoolFlag(cmd *cobra.Command, name string, fallback bool) (bool, bool, er
 		return false, false, fmt.Errorf("read %s flag: %w", name, err)
 	}
 	return value, flag.Changed, nil
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if cmd == nil || cmd.Context() == nil {
+		return context.Background()
+	}
+	return cmd.Context()
 }

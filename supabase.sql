@@ -14,7 +14,13 @@ create table public.messages (
     created_at timestamptz default now() not null
 );
 
--- 3. 실시간 기능 활성화
+-- 3. 성능 최적화를 위한 인덱스 추가
+-- 특정 룸의 메시지를 시간순으로 빠르게 조회하기 위한 결합 인덱스
+create index if not exists idx_messages_room_created_at on public.messages (room, created_at);
+-- 특정 사용자의 메시지를 빠르게 조회하기 위한 인덱스
+-- create index if not exists idx_messages_user_id on public.messages (user_id);
+
+-- 4. 실시간 기능 활성화
 create publication supabase_realtime for table public.messages;
 
 -- 4. 보안(RLS) 및 접근 정책 설정
