@@ -40,9 +40,7 @@ func NewService(cfg config.AppConfig) (*Service, error) {
 	}, nil
 }
 
-func (s *Service) SendMessage(ctx context.Context, msg chat.Message) (chat.Message, error) {
-	_ = ctx
-
+func (s *Service) SendMessage(msg chat.Message) (chat.Message, error) {
 	payload := map[string]string{
 		"room":    strings.TrimSpace(msg.Room),
 		"user_id": strings.TrimSpace(msg.UserID),
@@ -73,6 +71,9 @@ func (s *Service) SendMessage(ctx context.Context, msg chat.Message) (chat.Messa
 	if len(inserted) == 0 {
 		return chat.Message{}, fmt.Errorf("supabase returned empty insert response")
 	}
+	if inserted[0].CreatedAt.IsZero() {
+		inserted[0].CreatedAt = time.Now().UTC()
+	}
 
 	return inserted[0], nil
 }
@@ -99,7 +100,9 @@ func (s *Service) CheckAPIReachability(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return 0, fmt.Errorf("drain response body: %w", err)
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return resp.StatusCode, fmt.Errorf("unexpected status code: %d", resp.StatusCode)

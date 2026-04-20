@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/viewport"
@@ -92,10 +91,7 @@ func (m *model) syncViewport() {
 }
 
 func formatMessage(message chat.Message) string {
-	ts := message.CreatedAt.Format("2006-01-02 15:04:05")
-	if ts == "0001-01-01T00:00:00Z" {
-		ts = time.Now().Format("2006-01-02 15:04:05")
-	}
+	ts := message.DisplayTime().Format("2006-01-02 15:04:05")
 	name := strings.TrimSpace(message.UserID)
 	if name == "" {
 		name = "unknown"

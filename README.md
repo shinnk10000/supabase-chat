@@ -83,7 +83,7 @@ go run . interactive -u shinnk -r general
 - -v, --verbose
 
 커맨드 전용 플래그:
-- send: -m, --massage, --message
+- send: -m, --message
 - watch: -d, --duration (기본 30s)
 
 ## Interactive 키 입력 정책

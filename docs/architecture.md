@@ -55,7 +55,7 @@ Global flags:
 - -v, --verbose
 
 Command flags:
-- send: -m, --massage, --message
+- send: -m, --message
 - watch: -d, --duration
 
 ## 5. Supabase Integration

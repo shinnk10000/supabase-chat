@@ -44,7 +44,10 @@ func LoadWithMeta() (AppConfig, LoadMeta, error) {
 	meta := LoadMeta{LoadedEnvFiles: []string{}}
 	for _, candidate := range CandidateEnvFiles() {
 		if _, err := os.Stat(candidate); err != nil {
-			continue
+			if os.IsNotExist(err) {
+				continue
+			}
+			return AppConfig{}, LoadMeta{}, fmt.Errorf("stat env file %s: %w", candidate, err)
 		}
 		pairs, err := godotenv.Read(candidate)
 		if err != nil {

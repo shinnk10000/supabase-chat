@@ -25,6 +25,16 @@ type realtimeEnvelope struct {
 	Ref     string          `json:"ref"`
 }
 
+const (
+	realtimeTopicMessages = "realtime:public:messages"
+	phoenixTopic          = "phoenix"
+	phoenixJoinEvent      = "phx_join"
+	phoenixLeaveEvent     = "phx_leave"
+	phoenixReplyEvent     = "phx_reply"
+	heartbeatEvent        = "heartbeat"
+	postgresChangesEvent  = "postgres_changes"
+)
+
 func (s *Service) WatchMessages(ctx context.Context, room string, verbose bool) (<-chan chat.Message, <-chan error) {
 	messages := make(chan chat.Message, 64)
 	errs := make(chan error, 1)
@@ -131,8 +141,8 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 	}
 
 	joinMessage := map[string]interface{}{
-		"topic":   "realtime:public:messages",
-		"event":   "phx_join",
+		"topic":   realtimeTopicMessages,
+		"event":   phoenixJoinEvent,
 		"payload": joinPayload,
 		"ref":     nextRef(),
 	}
@@ -162,23 +172,27 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 	for {
 		select {
 		case <-ctx.Done():
-			_ = conn.WriteJSON(map[string]interface{}{
-				"topic":   "realtime:public:messages",
-				"event":   "phx_leave",
+			if err := conn.WriteJSON(map[string]interface{}{
+				"topic":   realtimeTopicMessages,
+				"event":   phoenixLeaveEvent,
 				"payload": map[string]string{},
 				"ref":     nextRef(),
-			})
-			_ = conn.WriteControl(
+			}); err != nil && verbose {
+				fmt.Fprintf(os.Stderr, "[realtime] leave write failed: %v\n", err)
+			}
+			if err := conn.WriteControl(
 				websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
 				time.Now().Add(2*time.Second),
-			)
+			); err != nil && verbose {
+				fmt.Fprintf(os.Stderr, "[realtime] close control write failed: %v\n", err)
+			}
 			return nil
 
 		case <-heartbeatTicker.C:
 			heartbeat := map[string]interface{}{
-				"topic":   "phoenix",
-				"event":   "heartbeat",
+				"topic":   phoenixTopic,
+				"event":   heartbeatEvent,
 				"payload": map[string]string{},
 				"ref":     nextRef(),
 			}
@@ -311,7 +325,7 @@ func decodeRealtimeMessage(raw []byte) (chat.Message, bool, error) {
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return chat.Message{}, false, err
 	}
-	if envelope.Event != "postgres_changes" {
+	if envelope.Event != postgresChangesEvent {
 		return chat.Message{}, false, nil
 	}
 
@@ -393,7 +407,7 @@ func decodePhoenixJoinError(raw []byte) (string, bool) {
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return "", false
 	}
-	if envelope.Event != "phx_reply" {
+	if envelope.Event != phoenixReplyEvent {
 		return "", false
 	}
 	if strings.ToLower(strings.TrimSpace(envelope.Payload.Status)) != "error" {
@@ -418,10 +432,10 @@ func isJoinAck(raw []byte) bool {
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return false
 	}
-	if envelope.Event != "phx_reply" {
+	if envelope.Event != phoenixReplyEvent {
 		return false
 	}
-	if envelope.Topic != "realtime:public:messages" {
+	if envelope.Topic != realtimeTopicMessages {
 		return false
 	}
 	return strings.ToLower(strings.TrimSpace(envelope.Payload.Status)) == "ok"

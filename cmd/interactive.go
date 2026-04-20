@@ -14,7 +14,7 @@ func newInteractiveCmd() *cobra.Command {
 		Aliases: []string{"i"},
 		Short:   "Run interactive TUI chat",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runtime, err := buildRuntime(cmd, true)
+			runtime, err := buildRuntime(cmd)
 			if err != nil {
 				return err
 			}

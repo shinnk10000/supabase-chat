@@ -155,5 +155,5 @@ func (m *model) submitCurrentInput() (tea.Model, tea.Cmd) {
 	m.input.SetValue("")
 	m.status = "sending..."
 	payload := chat.Message{Room: m.room, UserID: m.user, Body: body}
-	return *m, sendMessageCmd(m.ctx, m.service, payload)
+	return *m, sendMessageCmd(m.service, payload)
 }

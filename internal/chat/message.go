@@ -2,6 +2,8 @@ package chat
 
 import "time"
 
+const MaxBodyChars = 4000
+
 // Message is the canonical chat payload shared across CLI, API, and realtime layers.
 type Message struct {
 	ID        string    `json:"id,omitempty"`
@@ -12,9 +14,13 @@ type Message struct {
 }
 
 func (m Message) Display() string {
-	ts := m.CreatedAt.Format(time.RFC3339)
-	if ts == "0001-01-01T00:00:00Z" {
-		ts = time.Now().Format(time.RFC3339)
-	}
+	ts := m.DisplayTime().Format(time.RFC3339)
 	return ts + " [" + m.Room + "] " + m.UserID + ": " + m.Body
+}
+
+func (m Message) DisplayTime() time.Time {
+	if m.CreatedAt.IsZero() {
+		return time.Now().UTC()
+	}
+	return m.CreatedAt
 }

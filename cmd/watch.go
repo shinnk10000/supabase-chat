@@ -8,27 +8,25 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	flagDuration time.Duration
-)
-
 func newWatchCmd() *cobra.Command {
+	var duration time.Duration
+
 	cmd := &cobra.Command{
 		Use:     "watch",
 		Aliases: []string{"w"},
 		Short:   "Watch realtime messages",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runtime, err := buildRuntime(cmd, true)
+			runtime, err := buildRuntime(cmd)
 			if err != nil {
 				return err
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), flagDuration)
+			ctx, cancel := context.WithTimeout(context.Background(), duration)
 			defer cancel()
 
 			messages, errs := runtime.Service.WatchMessages(ctx, runtime.Room, runtime.Verbose)
 			if runtime.Verbose {
-				fmt.Printf("watch start room=%s user=%s duration=%s\n", runtime.Room, runtime.User, flagDuration)
+				fmt.Printf("watch start room=%s user=%s duration=%s\n", runtime.Room, runtime.User, duration)
 			}
 
 			for {
@@ -61,6 +59,6 @@ func newWatchCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().DurationVarP(&flagDuration, "duration", "d", 30*time.Second, "watch duration")
+	cmd.Flags().DurationVarP(&duration, "duration", "d", 30*time.Second, "watch duration")
 	return cmd
 }

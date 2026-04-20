@@ -12,11 +12,11 @@ import (
 
 const (
 	transcriptScrollbarWidth = 1
-	minViewportWidth        = 10
-	minViewportHeight       = 3
-	inputWidthPadding       = 4
-	inputHeightRows         = 6
-	layoutSectionGapRows    = 0
+	minViewportWidth         = 10
+	minViewportHeight        = 3
+	inputWidthPadding        = 4
+	inputHeightRows          = 6
+	layoutSectionGapRows     = 0
 )
 
 type renderedLine struct {
@@ -90,7 +90,7 @@ func newModel(
 	input.Placeholder = "Type message. Enter sends, Ctrl+J inserts newline."
 	input.Prompt = "┃ "
 	input.ShowLineNumbers = false
-	input.CharLimit = 4000
+	input.CharLimit = chat.MaxBodyChars
 	input.SetHeight(inputHeightRows)
 	input.Focus()
 

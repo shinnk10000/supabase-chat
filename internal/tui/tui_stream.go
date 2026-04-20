@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -46,9 +45,9 @@ func waitWatchErr(errs <-chan error) tea.Cmd {
 	}
 }
 
-func sendMessageCmd(ctx context.Context, service *supabaseclient.Service, message chat.Message) tea.Cmd {
+func sendMessageCmd(service *supabaseclient.Service, message chat.Message) tea.Cmd {
 	return func() tea.Msg {
-		sent, err := service.SendMessage(ctx, message)
+		sent, err := service.SendMessage(message)
 		return sentMsg{Message: sent, Err: err}
 	}
 }

@@ -18,7 +18,7 @@ type runtimeContext struct {
 	Verbose bool
 }
 
-func buildRuntime(cmd *cobra.Command, requireService bool) (*runtimeContext, error) {
+func buildRuntime(cmd *cobra.Command) (*runtimeContext, error) {
 	cfg, meta, err := config.LoadWithMeta()
 	if err != nil {
 		return nil, err
@@ -29,18 +29,20 @@ func buildRuntime(cmd *cobra.Command, requireService bool) (*runtimeContext, err
 		return nil, err
 	}
 
-	userExplicit := false
-	roomExplicit := false
-	if cmd != nil {
-		if flag := cmd.Flags().Lookup("user"); flag != nil {
-			userExplicit = flag.Changed
-		}
-		if flag := cmd.Flags().Lookup("room"); flag != nil {
-			roomExplicit = flag.Changed
-		}
+	userValue, userExplicit, err := getStringFlag(cmd, "user", config.DefaultUser)
+	if err != nil {
+		return nil, err
+	}
+	roomValue, roomExplicit, err := getStringFlag(cmd, "room", config.DefaultRoom)
+	if err != nil {
+		return nil, err
+	}
+	verbose, _, err := getBoolFlag(cmd, "verbose", false)
+	if err != nil {
+		return nil, err
 	}
 
-	resolvedUser, resolvedRoom := config.ResolveUserRoomWithExplicit(flagUser, flagRoom, state, userExplicit, roomExplicit)
+	resolvedUser, resolvedRoom := config.ResolveUserRoomWithExplicit(userValue, roomValue, state, userExplicit, roomExplicit)
 	if err := config.SaveState(config.LocalState{
 		LastUserID: resolvedUser,
 		LastRoomID: resolvedRoom,
@@ -54,16 +56,44 @@ func buildRuntime(cmd *cobra.Command, requireService bool) (*runtimeContext, err
 		Meta:    meta,
 		User:    resolvedUser,
 		Room:    resolvedRoom,
-		Verbose: flagVerbose,
+		Verbose: verbose,
 	}
 
-	if requireService {
-		service, err := supabaseclient.NewService(cfg)
-		if err != nil {
-			return nil, err
-		}
-		runtime.Service = service
+	service, err := supabaseclient.NewService(cfg)
+	if err != nil {
+		return nil, err
 	}
+	runtime.Service = service
 
 	return runtime, nil
+}
+
+func getStringFlag(cmd *cobra.Command, name, fallback string) (string, bool, error) {
+	if cmd == nil {
+		return fallback, false, nil
+	}
+	flag := cmd.Flags().Lookup(name)
+	if flag == nil {
+		return fallback, false, nil
+	}
+	value, err := cmd.Flags().GetString(name)
+	if err != nil {
+		return "", false, fmt.Errorf("read %s flag: %w", name, err)
+	}
+	return value, flag.Changed, nil
+}
+
+func getBoolFlag(cmd *cobra.Command, name string, fallback bool) (bool, bool, error) {
+	if cmd == nil {
+		return fallback, false, nil
+	}
+	flag := cmd.Flags().Lookup(name)
+	if flag == nil {
+		return fallback, false, nil
+	}
+	value, err := cmd.Flags().GetBool(name)
+	if err != nil {
+		return false, false, fmt.Errorf("read %s flag: %w", name, err)
+	}
+	return value, flag.Changed, nil
 }
