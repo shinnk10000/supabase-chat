@@ -113,3 +113,6 @@ go run . interactive -u shinnk -r general
 - 아키텍처: docs/architecture.md
 - 이벤트 시나리오: docs/event-senario.md
 - 바이너리 릴리스: docs/binary-release.md
+
+
+
