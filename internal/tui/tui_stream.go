@@ -25,6 +25,11 @@ func (m model) shouldSkipMessage(message chat.Message) bool {
 	return exists
 }
 
+func (m *model) appendChatMessage(message chat.Message, own bool) {
+	m.trackMessageID(message)
+	m.lines = append(m.lines, renderedLine{Text: formatMessage(message), Own: own, System: false})
+}
+
 func waitIncoming(messages <-chan chat.Message) tea.Cmd {
 	return func() tea.Msg {
 		message, ok := <-messages

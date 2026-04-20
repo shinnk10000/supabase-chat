@@ -13,14 +13,12 @@ func newInteractiveCmd() *cobra.Command {
 		Aliases: []string{"i"},
 		Short:   "Run interactive TUI chat",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runtime, err := buildRuntime(cmd)
-			if err != nil {
-				return err
-			}
-			if runtime.Verbose {
-				fmt.Printf("interactive start room=%s user=%s\n", runtime.Room, runtime.User)
-			}
-			return tui.Run(commandContext(cmd), runtime.Service, runtime.User, runtime.Room, runtime.Verbose)
+			return runWithRuntime(cmd, func(runtime *runtimeContext) error {
+				if runtime.Verbose {
+					fmt.Printf("interactive start room=%s user=%s\n", runtime.Room, runtime.User)
+				}
+				return tui.Run(commandContext(cmd), runtime.Service, runtime.User, runtime.Room, runtime.Verbose)
+			})
 		},
 	}
 }

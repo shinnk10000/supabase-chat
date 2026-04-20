@@ -19,6 +19,8 @@ type runtimeContext struct {
 	Verbose bool
 }
 
+type runtimeHandler func(*runtimeContext) error
+
 func buildRuntime(cmd *cobra.Command) (*runtimeContext, error) {
 	cfg, meta, err := config.LoadWithMeta()
 	if err != nil {
@@ -67,6 +69,14 @@ func buildRuntime(cmd *cobra.Command) (*runtimeContext, error) {
 	runtime.Service = service
 
 	return runtime, nil
+}
+
+func runWithRuntime(cmd *cobra.Command, handler runtimeHandler) error {
+	runtime, err := buildRuntime(cmd)
+	if err != nil {
+		return err
+	}
+	return handler(runtime)
 }
 
 func getStringFlag(cmd *cobra.Command, name, fallback string) (string, bool, error) {

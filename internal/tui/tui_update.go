@@ -33,8 +33,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.shouldSkipMessage(msg.Message) {
 			return m, waitIncoming(m.messages)
 		}
-		m.trackMessageID(msg.Message)
-		m.lines = append(m.lines, renderedLine{Text: formatMessage(msg.Message), Own: isOwnMessage(m.user, msg.Message), System: false})
+		m.appendChatMessage(msg.Message, isOwnMessage(m.user, msg.Message))
 		m.syncViewport()
 		return m, waitIncoming(m.messages)
 
@@ -49,8 +48,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = "send error: " + msg.Err.Error()
 			return m, nil
 		}
-		m.trackMessageID(msg.Message)
-		m.lines = append(m.lines, renderedLine{Text: formatMessage(msg.Message), Own: true, System: false})
+		m.appendChatMessage(msg.Message, true)
 		m.syncViewport()
 		m.status = "sent"
 		return m, nil

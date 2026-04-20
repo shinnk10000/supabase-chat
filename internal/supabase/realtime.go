@@ -279,15 +279,7 @@ func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			var messages []chat.Message
-			_, err := s.client.
-				From("messages").
-				Select("id,room,user_id,body,created_at", "", false).
-				Eq("room", room).
-				Gte("created_at", since).
-				Order("created_at", &postgrest.OrderOpts{Ascending: true}).
-				Limit(100, "").
-				ExecuteTo(&messages)
+			messages, err := s.queryRoomMessages(room, since, 100)
 			if err != nil {
 				return fmt.Errorf("poll fallback query failed: %w", err)
 			}
@@ -302,6 +294,15 @@ func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat
 }
 
 func (s *Service) loadRecentMessages(room string, limit int) ([]chat.Message, error) {
+	messages, err := s.queryRoomMessages(room, "", limit)
+	if err != nil {
+		return nil, fmt.Errorf("load recent messages: %w", err)
+	}
+
+	return messages, nil
+}
+
+func (s *Service) queryRoomMessages(room, since string, limit int) ([]chat.Message, error) {
 	if strings.TrimSpace(room) == "" {
 		return nil, fmt.Errorf("room is required")
 	}
@@ -309,16 +310,22 @@ func (s *Service) loadRecentMessages(room string, limit int) ([]chat.Message, er
 		limit = 200
 	}
 
-	var messages []chat.Message
-	_, err := s.client.
+	query := s.client.
 		From("messages").
 		Select("id,room,user_id,body,created_at", "", false).
-		Eq("room", room).
+		Eq("room", room)
+
+	if strings.TrimSpace(since) != "" {
+		query = query.Gte("created_at", since)
+	}
+
+	var messages []chat.Message
+	_, err := query.
 		Order("created_at", &postgrest.OrderOpts{Ascending: true}).
 		Limit(limit, "").
 		ExecuteTo(&messages)
 	if err != nil {
-		return nil, fmt.Errorf("load recent messages: %w", err)
+		return nil, err
 	}
 
 	return messages, nil
@@ -363,7 +370,7 @@ func decodeRealtimeMessage(raw []byte) (chat.Message, bool, error) {
 		if eventType == "" {
 			eventType = strings.TrimSpace(pgChange.Data.Type)
 		}
-		if eventType != "" && strings.ToUpper(eventType) != "INSERT" {
+		if !isInsertEventType(eventType) {
 			return chat.Message{}, false, nil
 		}
 		if strings.TrimSpace(pgChange.Data.New.Body) != "" {
@@ -381,13 +388,21 @@ func decodeRealtimeMessage(raw []byte) (chat.Message, bool, error) {
 	if err := json.Unmarshal(envelope.Payload, &fallback); err != nil {
 		return chat.Message{}, false, err
 	}
-	if fallback.Type != "" && strings.ToUpper(fallback.Type) != "INSERT" {
+	if !isInsertEventType(fallback.Type) {
 		return chat.Message{}, false, nil
 	}
 	if strings.TrimSpace(fallback.Record.Body) == "" {
 		return chat.Message{}, false, nil
 	}
 	return fallback.Record, true, nil
+}
+
+func isInsertEventType(eventType string) bool {
+	eventType = strings.TrimSpace(eventType)
+	if eventType == "" {
+		return true
+	}
+	return strings.EqualFold(eventType, "INSERT")
 }
 
 func toRealtimeWebSocketURL(baseURL, apiKey string) (string, error) {

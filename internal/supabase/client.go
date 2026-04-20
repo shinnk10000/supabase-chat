@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"strings"
 	"time"
 
 	"github.com/shinnk10000/supabase-chat/internal/chat"
@@ -41,19 +40,15 @@ func NewService(cfg config.AppConfig) (*Service, error) {
 }
 
 func (s *Service) SendMessage(msg chat.Message) (chat.Message, error) {
+	msg = chat.NormalizeForSend(msg)
+	if err := chat.ValidateForSend(msg); err != nil {
+		return chat.Message{}, err
+	}
+
 	payload := map[string]string{
-		"room":    strings.TrimSpace(msg.Room),
-		"user_id": strings.TrimSpace(msg.UserID),
-		"body":    strings.TrimSpace(msg.Body),
-	}
-	if payload["room"] == "" {
-		return chat.Message{}, fmt.Errorf("room is required")
-	}
-	if payload["user_id"] == "" {
-		return chat.Message{}, fmt.Errorf("user is required")
-	}
-	if payload["body"] == "" {
-		return chat.Message{}, fmt.Errorf("message body is required")
+		"room":    msg.Room,
+		"user_id": msg.UserID,
+		"body":    msg.Body,
 	}
 
 	data, _, err := s.client.
