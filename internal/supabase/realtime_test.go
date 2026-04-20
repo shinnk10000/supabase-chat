@@ -2,6 +2,7 @@ package supabaseclient
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -126,11 +127,44 @@ func TestEmitUniqueMessage(t *testing.T) {
 
 func TestPollMessagesRequiresRoom(t *testing.T) {
 	service := &Service{}
-	err := service.pollMessages(context.Background(), "   ", make(chan chat.Message), map[string]struct{}{}, time.Now().UTC())
+	err := service.pollMessages(context.Background(), "   ", make(chan chat.Message), map[string]struct{}{}, time.Now().UTC(), false)
 	if err == nil {
 		t.Fatalf("expected room validation error")
 	}
-	if got := err.Error(); got != "room is required" {
-		t.Fatalf("unexpected error: %q", got)
+	if !errors.Is(err, chat.ErrRoomRequired) {
+		t.Fatalf("expected ErrRoomRequired, got %v", err)
+	}
+}
+
+func TestWatchMessagesContextCanceledClosesChannels(t *testing.T) {
+	service := &Service{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	messages, errs := service.WatchMessages(ctx, "general", false)
+
+	select {
+	case _, ok := <-messages:
+		if ok {
+			t.Fatalf("expected messages channel to be closed")
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("timed out waiting for messages channel close")
+	}
+
+	select {
+	case _, ok := <-errs:
+		if ok {
+			t.Fatalf("expected errs channel to be closed")
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("timed out waiting for errs channel close")
+	}
+}
+
+func TestExponentialBackoffCapsAtMax(t *testing.T) {
+	got := exponentialBackoff(time.Second, 10, 8*time.Second)
+	if got != 8*time.Second {
+		t.Fatalf("expected capped backoff 8s, got %s", got)
 	}
 }

@@ -5,6 +5,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var rootSubcommandFactories = []func() *cobra.Command{
+	newSendCmd,
+	newWatchCmd,
+	newDoctorCmd,
+	newInteractiveCmd,
+}
+
 func Execute() error {
 	return newRootCmd().Execute()
 }
@@ -21,10 +28,13 @@ func newRootCmd() *cobra.Command {
 	rootCmd.PersistentFlags().StringP("room", "r", config.DefaultRoom, "chat room id")
 	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "verbose logs for send/watch")
 
-	rootCmd.AddCommand(newSendCmd())
-	rootCmd.AddCommand(newWatchCmd())
-	rootCmd.AddCommand(newDoctorCmd())
-	rootCmd.AddCommand(newInteractiveCmd())
+	registerRootSubcommands(rootCmd, rootSubcommandFactories...)
 
 	return rootCmd
+}
+
+func registerRootSubcommands(root *cobra.Command, factories ...func() *cobra.Command) {
+	for _, factory := range factories {
+		root.AddCommand(factory())
+	}
 }

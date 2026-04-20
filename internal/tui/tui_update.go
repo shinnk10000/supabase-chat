@@ -10,54 +10,23 @@ import (
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		viewportWidth := max(minViewportWidth, msg.Width-transcriptScrollbarWidth)
-		m.windowW = msg.Width
-		m.input.SetWidth(max(minViewportWidth, msg.Width-inputWidthPadding))
-		m.input.SetHeight(inputHeightRows)
-
-		headerHeight, footerHeight := layoutHeights(msg.Width, m.room, m.user, m.status, m.input, len(m.lines), m.verbose)
-		viewportHeight := max(minViewportHeight, msg.Height-headerHeight-footerHeight-layoutSectionGapRows)
-
-		if !m.ready {
-			m.viewport.Width = viewportWidth
-			m.viewport.Height = viewportHeight
-			m.ready = true
-		} else {
-			m.viewport.Width = viewportWidth
-			m.viewport.Height = viewportHeight
-		}
-		m.syncViewport()
+		m.applyWindowSize(msg)
 		return m, nil
 
 	case incomingMsg:
-		if m.shouldSkipMessage(msg.Message) {
-			return m, waitIncoming(m.messages)
-		}
-		m.appendChatMessage(msg.Message, isOwnMessage(m.user, msg.Message))
-		m.syncViewport()
-		return m, waitIncoming(m.messages)
+		return m, m.applyIncomingMessage(msg)
 
 	case watchErrMsg:
-		if msg.Err != nil {
-			m.status = "watch error: " + msg.Err.Error()
-		}
+		m.applyWatchErr(msg)
 		return m, nil
 
 	case sentMsg:
-		if msg.Err != nil {
-			m.status = "send error: " + msg.Err.Error()
-			return m, nil
-		}
-		m.appendChatMessage(msg.Message, true)
-		m.syncViewport()
-		m.status = "sent"
+		m.applySentMessage(msg)
 		return m, nil
 
 	case tea.KeyMsg:
 		if msg.Paste {
-			var cmd tea.Cmd
-			m.input, cmd = m.input.Update(msg)
-			return m, cmd
+			return m, m.applyPasteInput(msg)
 		}
 		if updated, cmd, handled := m.handleScrollKey(msg); handled {
 			return updated, cmd
@@ -75,6 +44,54 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
+}
+
+func (m *model) applyWindowSize(msg tea.WindowSizeMsg) {
+	viewportWidth := max(minViewportWidth, msg.Width-transcriptScrollbarWidth)
+	m.windowW = msg.Width
+	m.input.SetWidth(max(minViewportWidth, msg.Width-inputWidthPadding))
+	m.input.SetHeight(inputHeightRows)
+
+	headerHeight, footerHeight := layoutHeights(msg.Width, m.room, m.user, m.status, m.input, len(m.lines), m.verbose)
+	viewportHeight := max(minViewportHeight, msg.Height-headerHeight-footerHeight-layoutSectionGapRows)
+
+	m.viewport.Width = viewportWidth
+	m.viewport.Height = viewportHeight
+	if !m.ready {
+		m.ready = true
+	}
+	m.syncViewport()
+}
+
+func (m *model) applyIncomingMessage(msg incomingMsg) tea.Cmd {
+	if m.shouldSkipMessage(msg.Message) {
+		return waitIncoming(m.messages)
+	}
+	m.appendChatMessage(msg.Message, isOwnMessage(m.user, msg.Message))
+	m.syncViewport()
+	return waitIncoming(m.messages)
+}
+
+func (m *model) applyWatchErr(msg watchErrMsg) {
+	if msg.Err != nil {
+		m.status = "watch error: " + msg.Err.Error()
+	}
+}
+
+func (m *model) applySentMessage(msg sentMsg) {
+	if msg.Err != nil {
+		m.status = "send error: " + msg.Err.Error()
+		return
+	}
+	m.appendChatMessage(msg.Message, true)
+	m.syncViewport()
+	m.status = "sent"
+}
+
+func (m *model) applyPasteInput(msg tea.KeyMsg) tea.Cmd {
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(msg)
+	return cmd
 }
 
 func (m *model) handleScrollKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {

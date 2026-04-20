@@ -25,10 +25,13 @@ Initial:
 Sequence:
 1. user runs send
 2. runtime resolves config/user/room
-3. service validates payload
+3. service normalizes payload and validates room/user/body
 4. insert into public.messages
 5. print sent result
 6. exit 0
+
+Validation notes:
+- missing room/user/body are exposed as sentinel validation errors from domain layer
 
 ## 4. Scenario: watch (realtime healthy)
 1. user runs watch with duration
@@ -40,10 +43,20 @@ Sequence:
 
 ## 5. Scenario: watch (realtime degraded)
 1. join fails or times out
-2. retries with backoff
-3. fallback to REST polling
-4. new unseen ids are printed
-5. timeout -> graceful exit
+2. retries with bounded exponential backoff
+3. after failure threshold, fallback to REST polling
+4. polling query failures increase polling interval with backoff (instead of immediate process failure)
+5. successful polling resets interval to base
+6. new unseen ids are printed
+7. timeout -> graceful exit
+
+Default runtime policy:
+- realtime retry: base 1s, cap 8s
+- fallback threshold: 2 consecutive realtime failures
+- polling interval: base 2s, cap 10s
+
+Cancellation behavior:
+- when context is canceled, watcher exits and closes output/error channels
 
 ## 6. Scenario: doctor
 Checks:
@@ -51,6 +64,10 @@ Checks:
 2. config validity
 3. API reachability
 4. select query validation
+
+Error classification:
+- unauthorized/forbidden API responses are mapped to auth sentinel errors
+- other non-2xx responses are mapped to unexpected-status sentinel errors
 
 Exit:
 - any fail -> non-zero
@@ -65,6 +82,9 @@ Exit:
 6. send result updates status/transcript
 7. incoming messages append to viewport
 8. Esc or Ctrl+C exits
+
+Implementation note:
+- update flow uses focused state-transition helpers (window/incoming/sent/error/paste) to keep behavior deterministic
 
 ## 8. Scenario: interactive input controls
 Keys:
@@ -119,9 +139,14 @@ Some terminals emit the same code as Enter, so this project treats Ctrl+J as the
 ## 12. Validation Runbook
 1. go test ./...
 2. go build ./...
-3. go run . interactive -u shinnk -r general
-4. type one message and send with Enter
-5. use Ctrl+J for multiline input
-6. paste multiline text and verify no immediate multi-send
-7. use Ctrl+S to send the pasted block
-8. verify PgUp/PgDn and Home/End scroll transcript as expected
+3. start watch in dedicated room:
+	- go run . watch -v -d 20s -u shinnk -r smoke-sync-room
+4. while watch is running, send message to same room:
+	- go run . send -v -u shinnk -r smoke-sync-room -m "sync smoke"
+5. verify watch receives the sent message and exits on timeout
+6. go run . interactive -u shinnk -r general
+7. type one message and send with Enter
+8. use Ctrl+J for multiline input
+9. paste multiline text and verify no immediate multi-send
+10. use Ctrl+S to send the pasted block
+11. verify PgUp/PgDn and Home/End scroll transcript as expected

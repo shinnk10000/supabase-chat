@@ -19,6 +19,7 @@ type Service struct {
 	cfg        config.AppConfig
 	client     *supabase.Client
 	httpClient *http.Client
+	watchCfg   watchConfig
 }
 
 func NewService(cfg config.AppConfig) (*Service, error) {
@@ -36,6 +37,7 @@ func NewService(cfg config.AppConfig) (*Service, error) {
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
+		watchCfg: defaultWatchConfig(),
 	}, nil
 }
 
@@ -100,7 +102,10 @@ func (s *Service) CheckAPIReachability(ctx context.Context) (int, error) {
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.StatusCode, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return resp.StatusCode, fmt.Errorf("%w: %d", ErrSupabaseUnauthorized, resp.StatusCode)
+		}
+		return resp.StatusCode, fmt.Errorf("%w: %d", ErrSupabaseUnexpectedCode, resp.StatusCode)
 	}
 	return resp.StatusCode, nil
 }

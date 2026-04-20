@@ -26,6 +26,20 @@ func TestRootCommandHasShortAliases(t *testing.T) {
 	assertHasAlias(t, interactive.Aliases, "i")
 }
 
+func TestRegisterRootSubcommands(t *testing.T) {
+	root := &cobra.Command{Use: "root"}
+	factories := []func() *cobra.Command{
+		func() *cobra.Command { return &cobra.Command{Use: "alpha"} },
+		func() *cobra.Command { return &cobra.Command{Use: "beta"} },
+	}
+
+	registerRootSubcommands(root, factories...)
+
+	if findSubcommand(root, "alpha") == nil || findSubcommand(root, "beta") == nil {
+		t.Fatalf("expected explicit registration helper to add all subcommands")
+	}
+}
+
 func findSubcommand(root *cobra.Command, name string) *cobra.Command {
 	for _, command := range root.Commands() {
 		if command.Name() == name {

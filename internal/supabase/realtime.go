@@ -35,6 +35,39 @@ const (
 	postgresChangesEvent  = "postgres_changes"
 )
 
+const (
+	defaultPreloadLimit            = 200
+	defaultRealtimeFailureLimit    = 2
+	defaultRealtimeRetryBase       = time.Second
+	defaultRealtimeRetryMax        = 8 * time.Second
+	defaultPollBaseInterval        = 2 * time.Second
+	defaultPollMaxInterval         = 10 * time.Second
+	defaultPollQueryLimit          = 100
+	defaultPollSinceOverlapSeconds = 2
+)
+
+type watchConfig struct {
+	preloadLimit         int
+	realtimeFailureLimit int
+	realtimeRetryBase    time.Duration
+	realtimeRetryMax     time.Duration
+	pollBaseInterval     time.Duration
+	pollMaxInterval      time.Duration
+	pollQueryLimit       int
+}
+
+func defaultWatchConfig() watchConfig {
+	return watchConfig{
+		preloadLimit:         defaultPreloadLimit,
+		realtimeFailureLimit: defaultRealtimeFailureLimit,
+		realtimeRetryBase:    defaultRealtimeRetryBase,
+		realtimeRetryMax:     defaultRealtimeRetryMax,
+		pollBaseInterval:     defaultPollBaseInterval,
+		pollMaxInterval:      defaultPollMaxInterval,
+		pollQueryLimit:       defaultPollQueryLimit,
+	}
+}
+
 func (s *Service) WatchMessages(ctx context.Context, room string, verbose bool) (<-chan chat.Message, <-chan error) {
 	messages := make(chan chat.Message, 64)
 	errs := make(chan error, 1)
@@ -43,8 +76,12 @@ func (s *Service) WatchMessages(ctx context.Context, room string, verbose bool) 
 		defer close(messages)
 		defer close(errs)
 
+		if ctx.Err() != nil {
+			return
+		}
+
 		seenIDs := map[string]struct{}{}
-		preloaded, preloadErr := s.loadRecentMessages(room, 200)
+		preloaded, preloadErr := s.loadRecentMessages(room, s.watchCfg.preloadLimit)
 		if preloadErr != nil {
 			if verbose {
 				fmt.Fprintf(os.Stderr, "[history] preload failed: %v\n", preloadErr)
@@ -58,8 +95,11 @@ func (s *Service) WatchMessages(ctx context.Context, room string, verbose bool) 
 		}
 
 		if err := s.watchLoop(ctx, room, messages, seenIDs, verbose); err != nil {
-			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-				errs <- err
+			if !isContextDone(err) {
+				select {
+				case errs <- err:
+				case <-ctx.Done():
+				}
 			}
 		}
 	}()
@@ -80,7 +120,7 @@ func (s *Service) watchLoop(ctx context.Context, room string, out chan<- chat.Me
 		if err == nil {
 			return nil
 		}
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if isContextDone(err) {
 			return nil
 		}
 
@@ -89,17 +129,14 @@ func (s *Service) watchLoop(ctx context.Context, room string, out chan<- chat.Me
 			fmt.Fprintf(os.Stderr, "[realtime] watch attempt failed: %v\n", err)
 		}
 
-		if consecutiveFailures >= 2 {
+		if consecutiveFailures >= s.watchCfg.realtimeFailureLimit {
 			if verbose {
 				fmt.Fprintln(os.Stderr, "[realtime] falling back to REST polling")
 			}
-			return s.pollMessages(ctx, room, out, seenIDs, startedAt)
+			return s.pollMessages(ctx, room, out, seenIDs, startedAt, verbose)
 		}
 
-		backoff := time.Second * time.Duration(1<<uint(consecutiveFailures-1))
-		if backoff > 8*time.Second {
-			backoff = 8 * time.Second
-		}
+		backoff := exponentialBackoff(s.watchCfg.realtimeRetryBase, consecutiveFailures, s.watchCfg.realtimeRetryMax)
 
 		select {
 		case <-ctx.Done():
@@ -264,31 +301,41 @@ func (s *Service) watchOnce(ctx context.Context, room string, out chan<- chat.Me
 	}
 }
 
-func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat.Message, seenIDs map[string]struct{}, startedAt time.Time) error {
+func (s *Service) pollMessages(ctx context.Context, room string, out chan<- chat.Message, seenIDs map[string]struct{}, startedAt time.Time, verbose bool) error {
 	if strings.TrimSpace(room) == "" {
-		return fmt.Errorf("room is required")
+		return chat.ErrRoomRequired
 	}
 
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	interval := s.watchCfg.pollBaseInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 
-	since := startedAt.Add(-2 * time.Second).UTC().Format(time.RFC3339Nano)
+	since := startedAt.Add(-defaultPollSinceOverlapSeconds * time.Second).UTC().Format(time.RFC3339Nano)
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ticker.C:
-			messages, err := s.queryRoomMessages(room, since, 100)
+		case <-timer.C:
+			messages, err := s.queryRoomMessages(room, since, s.watchCfg.pollQueryLimit)
 			if err != nil {
-				return fmt.Errorf("poll fallback query failed: %w", err)
+				if verbose {
+					fmt.Fprintf(os.Stderr, "[poll] query failed: %v\n", err)
+				}
+				interval = nextBackoffInterval(interval, s.watchCfg.pollBaseInterval, s.watchCfg.pollMaxInterval)
+				resetTimer(timer, interval)
+				continue
 			}
+
+			interval = s.watchCfg.pollBaseInterval
 
 			for _, message := range messages {
 				if !emitUniqueMessage(ctx, out, seenIDs, message) {
 					return nil
 				}
 			}
+
+			resetTimer(timer, interval)
 		}
 	}
 }
@@ -304,10 +351,10 @@ func (s *Service) loadRecentMessages(room string, limit int) ([]chat.Message, er
 
 func (s *Service) queryRoomMessages(room, since string, limit int) ([]chat.Message, error) {
 	if strings.TrimSpace(room) == "" {
-		return nil, fmt.Errorf("room is required")
+		return nil, chat.ErrRoomRequired
 	}
 	if limit <= 0 {
-		limit = 200
+		limit = defaultPreloadLimit
 	}
 
 	query := s.client.
@@ -403,6 +450,60 @@ func isInsertEventType(eventType string) bool {
 		return true
 	}
 	return strings.EqualFold(eventType, "INSERT")
+}
+
+func isContextDone(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func exponentialBackoff(base time.Duration, attempt int, max time.Duration) time.Duration {
+	if base <= 0 {
+		base = time.Second
+	}
+	if max < base {
+		max = base
+	}
+	if attempt <= 1 {
+		return base
+	}
+
+	backoff := base * time.Duration(1<<uint(attempt-1))
+	if backoff > max {
+		return max
+	}
+	return backoff
+}
+
+func nextBackoffInterval(current, base, max time.Duration) time.Duration {
+	if base <= 0 {
+		base = time.Second
+	}
+	if current < base {
+		current = base
+	}
+	if max < base {
+		max = base
+	}
+
+	next := current * 2
+	if next > max {
+		return max
+	}
+	return next
+}
+
+func resetTimer(timer *time.Timer, d time.Duration) {
+	if d <= 0 {
+		d = time.Second
+	}
+
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(d)
 }
 
 func toRealtimeWebSocketURL(baseURL, apiKey string) (string, error) {

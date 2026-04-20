@@ -198,7 +198,7 @@ func renderHeader(width int, room, user, status string) string {
 		Background(lipgloss.Color("236")).
 		Foreground(lipgloss.Color("255"))
 
-	title := lipgloss.NewStyle().Bold(true).Render("supabase-chat")
+	title := lipgloss.NewStyle().Bold(true).Render("supabase-chat ")
 	meta := lipgloss.NewStyle().Foreground(lipgloss.Color("252")).Render(fmt.Sprintf("room=%s user=%s", room, user))
 	badge := statusBadge(status)
 

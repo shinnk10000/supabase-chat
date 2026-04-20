@@ -17,9 +17,9 @@ Primary goals:
 
 ## 2. Top-Level Layout
 - main.go: entrypoint
-- cmd/: cobra command and flags
+- cmd/: cobra command/flags and explicit subcommand registration
 - internal/config/: config and local state
-- internal/supabase/: rest/realtime integration
+- internal/supabase/: rest/realtime integration, watch fallback policy, API error mapping
 - internal/tui/: interactive model, update, render, command handling
 - internal/chat/: message domain model
 - supabase.sql: idempotent schema reset/bootstrap
@@ -43,6 +43,10 @@ Root command:
 - use: supabase-chat
 - alias: sc
 
+Subcommand registration:
+- root command builds subcommands through explicit factory list
+- registration is handled by a dedicated helper for deterministic wiring and isolated tests
+
 Subcommands:
 - send (s)
 - watch (w)
@@ -60,7 +64,8 @@ Command flags:
 
 ## 5. Supabase Integration
 ### 5.1 Send path (REST)
-- validates room/user/body
+- normalizes and validates room/user/body in domain layer
+- uses sentinel validation errors from chat domain (room/user/body required)
 - inserts into public.messages via PostgREST
 - returns inserted representation
 
@@ -70,17 +75,27 @@ Primary:
 - websocket join to realtime:public:messages
 - room filter
 - heartbeat and decode pipeline
+- dedupe by message id across preload/realtime/fallback streams
 
 Failure handling:
 - join timeout/error detection
-- bounded retries with backoff
+- bounded realtime retries with exponential backoff (defaults: base 1s, max 8s)
 - fallback to REST polling when realtime is unavailable
+- polling query failures do not terminate watch immediately; polling interval backs off (defaults: 2s -> max 10s) and resets on successful query
+- context cancellation is checked in all streaming phases; output/error channels are closed when watch goroutine exits
+
+Current watch default policy:
+- preload limit: 200
+- realtime failure limit before fallback: 2
+- poll query limit: 100
+- poll since overlap: 2 seconds
 
 ### 5.3 Doctor path
 - env visibility
 - config validation
 - API reachability
 - select query validation
+- API reachability maps auth failures and unexpected status codes to sentinel errors
 
 ## 6. Interactive TUI Architecture
 Framework:
@@ -93,7 +108,7 @@ Framework:
 - internal/tui/tui.go
   - model structure, runtime bootstrap, Init
 - internal/tui/tui_update.go
-  - Update loop, key handling, submit flow
+  - Update dispatcher and focused state-transition helpers (window/apply incoming/apply sent/apply error)
 - internal/tui/tui_commands.go
   - slash commands (/help, /clear, /nick, /room, /quit)
 - internal/tui/tui_view.go
@@ -137,7 +152,11 @@ Many environments deliver Shift+Enter indistinguishably from Enter, so it is not
 ## 8. Testing and Validation
 Current tests cover:
 - command wiring/aliases
+- explicit root subcommand registration helper
 - realtime parsing/behavior
+- watch cancellation channel-close behavior
+- realtime/polling backoff helper behavior
+- API reachability error mapping (unauthorized/unexpected status)
 - TUI alignment and slash commands
 - history navigation (Up/Down)
 - clear behavior (Ctrl+L)
@@ -148,5 +167,8 @@ Current tests cover:
 Recommended smoke checks:
 1. go test ./...
 2. go build ./...
-3. go run . interactive -u <user> -r <room>
-4. paste multiline text and confirm it does not auto-send per line
+3. go run . watch -v -d 20s -u <user> -r <unique-room>
+4. while watch is running, go run . send -v -u <user> -r <unique-room> -m "smoke"
+5. verify watch prints the sent message and exits gracefully on timeout
+6. go run . interactive -u <user> -r <room>
+7. paste multiline text and confirm it does not auto-send per line
